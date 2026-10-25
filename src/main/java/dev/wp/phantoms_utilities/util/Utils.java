@@ -35,7 +35,7 @@ public final class Utils {
         String namespace = originalId.getNamespace();
         String path = originalId.getPath();
 
-        Set<String> validColors = PUColor.VALID_COLORS.stream().map(validColor -> validColor.getName()).collect(Collectors.toSet());
+        Set<String> validColors = PUColor.VALID_COLORS.stream().map(PUColor::getName).collect(Collectors.toSet());
         String colorPattern = validColors.stream().sorted((a, b) -> Integer.compare(b.length(), a.length())).collect(Collectors.joining("|"));
 
         Pattern pattern = Pattern.compile("(?<=^|_)(" + colorPattern + ")(?=_|$)");
@@ -54,7 +54,7 @@ public final class Utils {
         String namespace = originalId.getNamespace();
         String path = originalId.getPath();
 
-        Set<String> validColors = PUColor.VALID_COLORS.stream().map(validColor -> validColor.getName()).collect(Collectors.toSet());
+        Set<String> validColors = PUColor.VALID_COLORS.stream().map(PUColor::getName).collect(Collectors.toSet());
         String colorPattern = validColors.stream().sorted((a, b) -> Integer.compare(b.length(), a.length())).collect(Collectors.joining("|"));
 
         // Match color prefix or suffix with an optional underscore, and optional "stained"

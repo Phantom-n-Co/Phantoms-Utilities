@@ -4,6 +4,7 @@ import appeng.api.implementations.blockentities.IColorableBlockEntity;
 import appeng.api.util.AEColor;
 import aztech.modern_industrialization.pipes.impl.PipeBlock;
 import aztech.modern_industrialization.pipes.impl.PipeBlockEntity;
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.wp.phantoms_utilities.client.gui.SprayCanColorScreen;
 import dev.wp.phantoms_utilities.helpers.IMouseWheelItem;
 import dev.wp.phantoms_utilities.items.SprayCan;
@@ -16,26 +17,22 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.item.ItemProperties;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
-import com.mojang.blaze3d.platform.InputConstants;
-import org.lwjgl.glfw.GLFW;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
-import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 @Mod(value = PhantomsUtilities.ID, dist = Dist.CLIENT)
@@ -55,7 +52,7 @@ public class PUClient {
 
     @SubscribeEvent
     private static void onMouseButton(InputEvent.MouseButton.Pre event) {
-        if (event.getAction() == GLFW.GLFW_PRESS
+        if (event.getAction() == InputConstants.PRESS
                 && Minecraft.getInstance().options.keyPickItem.isActiveAndMatches(InputConstants.Type.MOUSE.getOrCreate(event.getButton()))
                 && openPickerOnMiss()) {
             event.setCanceled(true);
@@ -65,9 +62,10 @@ public class PUClient {
     @SubscribeEvent
     private static void onKey(InputEvent.Key event) {
         final Minecraft mc = Minecraft.getInstance();
-        if (event.getAction() == GLFW.GLFW_PRESS
+        if (event.getAction() == InputConstants.PRESS
                 && mc.options.keyPickItem.isActiveAndMatches(InputConstants.getKey(event.getKey(), event.getScanCode()))
                 && openPickerOnMiss()) {
+            //noinspection StatementWithEmptyBody
             while (mc.options.keyPickItem.consumeClick()) ;
         }
     }
@@ -76,7 +74,8 @@ public class PUClient {
         final Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.screen != null || mc.getOverlay() != null) return false;
         if (mc.hitResult != null && mc.hitResult.getType() != HitResult.Type.MISS) return false;
-        if (!(mc.player.getMainHandItem().getItem() instanceof SprayCan || mc.player.getOffhandItem().getItem() instanceof SprayCan)) return false;
+        if (!(mc.player.getMainHandItem().getItem() instanceof SprayCan || mc.player.getOffhandItem().getItem() instanceof SprayCan))
+            return false;
         mc.setScreen(new SprayCanColorScreen());
         return true;
     }
@@ -104,43 +103,10 @@ public class PUClient {
                 BlockState state = player.level().getBlockState(pos);
 
                 if (SprayCan.isBlacklisted(state)) return;
+                BlockEntity be = player.level().getBlockEntity(pos);
 
-                if (Utils.isAE2Loaded) {
-                    BlockEntity be = player.level().getBlockEntity(pos);
-                    if (be instanceof IColorableBlockEntity colorable) {
-                        if (colorable.getColor().equals(AEColor.TRANSPARENT)) {
-                            PacketDistributor.sendToServer(new SprayCanColorSelectPacket(PUColor.CLEAR));
-                            return;
-                        }
-
-                        for (PUColor color : PUColor.VALID_COLORS) {
-                            if (color.name().equals(colorable.getColor().name())) {
-                                PacketDistributor.sendToServer(new SprayCanColorSelectPacket(color));
-                                return;
-                            }
-                        }
-                    }
-                }
-                if (Utils.isMILoaded) {
-                    BlockEntity be = player.level().getBlockEntity(pos);
-                    if (be instanceof PipeBlockEntity) {
-                        var hitPart = PipeBlock.getHitPart(player.level(), pos, blockHit);
-                        if (hitPart == null || hitPart.type == null)  return;
-                        var path = hitPart.type.getIdentifier().getPath();
-                        if (path.contains("_cable")) {
-                          return;
-                        }
-                        if (path.equals("fluid_pipe") || path.equals("item_pipe")) {
-                            PacketDistributor.sendToServer(new SprayCanColorSelectPacket(PUColor.CLEAR));
-                            return;
-                        }
-                        for (PUColor color : PUColor.VALID_COLORS) {
-                            if (hitPart.type.getIdentifier().getPath().startsWith(color.getName() + "_")) {
-                                PacketDistributor.sendToServer(new SprayCanColorSelectPacket(color));
-                            }
-                        }
-                    }
-                }
+                if (Utils.isAE2Loaded && handleAEColorable(be)) return;
+                if (Utils.isMILoaded && handleMIPipe(be, player, pos, blockHit)) return;
 
                 String path = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
                 for (PUColor color : PUColor.VALID_COLORS) {
@@ -151,6 +117,55 @@ public class PUClient {
                 }
             }
         }
+    }
+
+    private static boolean handleAEColorable(BlockEntity be) {
+        if (be instanceof IColorableBlockEntity colorable) {
+            if (colorable.getColor().equals(AEColor.TRANSPARENT)) {
+                PacketDistributor.sendToServer(new SprayCanColorSelectPacket(PUColor.CLEAR));
+                return true;
+            }
+
+            for (PUColor color : PUColor.VALID_COLORS) {
+                if (color.name().equals(colorable.getColor().name())) {
+                    PacketDistributor.sendToServer(new SprayCanColorSelectPacket(color));
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean handleMIPipe(BlockEntity be, Player player, BlockPos pos, BlockHitResult blockHit) {
+        if (be instanceof PipeBlockEntity pipeBE) {
+            if (!pipeBE.hasCamouflage()) {
+                var hitPart = PipeBlock.getHitPart(player.level(), pos, blockHit);
+                if (hitPart == null || hitPart.type == null) return false;
+                var path = hitPart.type.getIdentifier().getPath();
+                if (path.contains("_cable")) {
+                    return false;
+                }
+                if (path.equals("fluid_pipe") || path.equals("item_pipe")) {
+                    PacketDistributor.sendToServer(new SprayCanColorSelectPacket(PUColor.CLEAR));
+                    return true;
+                }
+                for (PUColor color : PUColor.VALID_COLORS) {
+                    if (hitPart.type.getIdentifier().getPath().startsWith(color.getName() + "_")) {
+                        PacketDistributor.sendToServer(new SprayCanColorSelectPacket(color));
+                        return true;
+                    }
+                }
+            } else {
+                var camoId = pipeBE.getCamouflageStack().getItem().toString();
+                for (PUColor color : PUColor.VALID_COLORS) {
+                    if (camoId.contains(color.getName())) {
+                        PacketDistributor.sendToServer(new SprayCanColorSelectPacket(color));
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
