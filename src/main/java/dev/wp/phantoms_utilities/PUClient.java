@@ -125,6 +125,7 @@ public class PUClient {
                     BlockEntity be = player.level().getBlockEntity(pos);
                     if (be instanceof PipeBlockEntity) {
                         var hitPart = PipeBlock.getHitPart(player.level(), pos, blockHit);
+                        if (hitPart == null || hitPart.type == null)  return;
                         var path = hitPart.type.getIdentifier().getPath();
                         if (path.contains("_cable")) {
                           return;
